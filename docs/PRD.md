@@ -124,19 +124,23 @@ The MVP should validate the core discovery-to-participation loop. The exact rele
 - **Maintainability:** document APIs, keep modules cohesive, and include automated tests for critical flows.
 - **Observability:** capture actionable server errors and operational health without logging secrets.
 
-## 9. Platforms and proposed technology
+## 9. Platforms and chosen technology (SEND)
 
-These are the current project direction, not immutable decisions:
+The project stack is **SEND: Supabase + Express + Next.js + Drizzle**.
 
-- Mobile: Flutter.
-- Web: Next.js.
-- Backend: Node.js with Express.
-- Database: PostgreSQL with Prisma.
-- Realtime: Socket.IO where realtime behavior is required.
-- API documentation: OpenAPI/Swagger.
-- Media: S3-compatible object storage.
-- Maps: Google Maps or Mapbox (*Open*).
-- Web hosting: Vercel; backend hosting provider (*Open*).
+- **Mobile:** Flutter; consumes the shared Express API.
+- **Web:** Next.js for the public website and admin dashboard.
+- **Backend:** Node.js with Express; owns the versioned application API, business logic, validation, and authorization.
+- **Database:** Supabase-hosted PostgreSQL.
+- **ORM and migrations:** Drizzle; the selected schema, typed-query, and migration tool. Do not introduce Prisma alongside Drizzle.
+- **Authentication:** Supabase Auth for identity; Express verifies access tokens and enforces application permissions.
+- **Media:** Supabase Storage, with access policies and upload rules defined before production.
+- **Realtime:** Supabase Realtime only for approved MVP use cases; it does not replace API authorization.
+- **API documentation:** OpenAPI/Swagger.
+- **Maps:** Google Maps or Mapbox (*Open*).
+- **Hosting:** Next.js hosting and Express backend hosting provider (*Open*).
+
+Express is the application boundary for protected business operations. Next.js and Flutter must not connect directly to the application database or contain privileged Supabase credentials. See [ARCHITECTURE.md](./ARCHITECTURE.md), [DATABASE.md](./DATABASE.md), and [API_GUIDELINES.md](./API_GUIDELINES.md) for implementation conventions and decisions still to confirm.
 
 ## 10. Success measures
 
