@@ -1,112 +1,125 @@
-# KERINDO — Proposed Architecture
+# KERINDO — SEND Architecture
 
-**Status:** Initial proposal; review and revise as implementation decisions are made.
+**Stack:** SEND = Supabase + Express + Next.js + Drizzle  
+**Status:** Chosen project direction; implementation details remain subject to the decisions listed below.
 
 ## 1. System shape
-
-Kerindo is planned as three primary applications:
-
-- **Web client:** Next.js.
-- **Mobile client:** Flutter.
-- **API/backend:** Node.js + Express, backed by PostgreSQL and Prisma.
-
-Supporting services may include S3-compatible object storage for media, Socket.IO for realtime features, and Google Maps or Mapbox for maps/geocoding.
+- **Mobile:** Flutter.
+- **Web:** Next.js, including the public website and admin dashboard.
+- **Backend API:** Node.js + Express, serving both Flutter and Next.js.
+- **Supabase:** Managed PostgreSQL, Supabase Auth, Storage, and Realtime where appropriate.
+- **Drizzle:** TypeScript schema, typed queries, and database migrations for the Express backend.
 
 ```text
-Next.js Web ─────┐
-                 ├── HTTPS / JSON API ── Express API ── Prisma ── PostgreSQL
-Flutter App ─────┘                           │
-                                             ├── Object storage (media)
-                                             ├── Socket.IO (realtime, when needed)
-                                             └── Maps/geocoding provider
+Flutter App ───────────────┐
+                           ├── HTTPS / JSON ── Express API ── Drizzle ── Supabase PostgreSQL
+Next.js Web / Admin ───────┘                       │
+                                                   ├── Supabase Auth (identity/token verification)
+                                                   ├── Supabase Storage (media)
+                                                   └── Supabase Realtime (approved realtime use cases)
 ```
 
-## 2. Architectural principles
+## 2. Architectural ownership
 
-- Keep business rules and authorization in the backend; clients are not trusted.
-- Use a documented, versionable API contract shared by web and mobile.
-- Organize backend code by domain/module rather than a single large controller.
-- Keep media bytes in object storage and metadata/references in PostgreSQL.
-- Introduce realtime functionality only for use cases that need it.
-- Make security, privacy, moderation, and observability cross-cutting concerns.
-- Avoid premature microservices; begin with a modular monolith unless scale or team needs justify separation.
+### Supabase
+- Host PostgreSQL and provide authentication, Storage, and Realtime services.
+- Keep local, staging, and production projects/configuration separated.
 
-## 3. Suggested backend modules
+### Express
+- Own the versioned `/api/v1` application API.
+- Enforce application authorization, role checks, ownership rules, validation, and business workflows.
+- Coordinate database operations through Drizzle.
+- Integrate with Supabase services where needed.
+- Publish and maintain OpenAPI documentation.
+- Keep privileged credentials server-side only.
 
-- Auth and sessions
+### Drizzle
+- Define the application's TypeScript database schema and relations.
+- Provide typed database access for Express.
+- Own the migration workflow; migrations must be reviewed and applied consistently.
+- Do not introduce Prisma alongside Drizzle.
+
+### Next.js and Flutter
+- Consume the same documented backend contracts for application operations.
+- Keep business rules and privileged operations out of clients.
+- Handle presentation, navigation, client-side form feedback, and loading/error states.
+- Do not connect to the database directly.
+
+## 3. Authentication and authorization
+- Supabase Auth is the chosen identity provider; do not build a competing password or session system in Express.
+- Clients obtain Supabase access tokens through the approved Supabase Auth flow.
+- Express validates incoming access tokens and derives the authenticated identity from verified claims. Never trust a client-supplied user ID as proof of identity.
+- Express remains responsible for application-level permissions, role checks, resource ownership, moderation rules, and sensitive workflows.
+- Define token refresh, logout, revocation behavior, and admin access rules before completing auth implementation.
+- Decide and document how database access interacts with Supabase Row Level Security (RLS). Do not assume RLS protects queries made with a privileged server credential. Use explicit authorization in Express regardless, and keep privileged keys out of clients.
+
+## 4. Data and migrations
+- Supabase PostgreSQL is the source of truth for application records.
+- Drizzle is the only selected ORM/schema and migration tool.
+- Use foreign keys, unique constraints, indexes, transactions, and appropriate database types to protect important invariants.
+- Keep schema changes in version-controlled Drizzle migrations. Do not make undocumented production schema edits.
+- Store media bytes in Supabase Storage; store ownership, metadata, and object references in PostgreSQL.
+- Confirm connection pooling and deployment connection settings for the selected Supabase environment before production.
+
+See [DATABASE.md](./DATABASE.md).
+
+## 5. Backend modules
+Organize Express as a modular monolith by domain:
+- Auth integration and sessions
 - Users and profiles
-- Posts and feed
+- Posts, media, and feed
 - Trips and events
-- Participation/join requests
-- Accommodation listings
-- Media
+- Participation and join requests
+- Accommodation listings and enquiries
 - Notifications
-- Reports and blocks
+- Reports, blocks, and moderation
 - Search and location
+- Admin operations
 
-Each module should own its routes/controllers, validation, application/service logic, and data access boundaries. Shared infrastructure should cover configuration, logging, errors, authentication middleware, and database access.
+Each module should separate routes/controllers, validation, services, and data access. Keep shared configuration, logging, errors, authentication middleware, and database setup in common infrastructure.
 
-## 4. API conventions
-
-- Prefix HTTP endpoints with `/api/v1`.
+## 6. API conventions
+- Prefix endpoints with `/api/v1`.
 - Use resource-oriented paths and standard HTTP methods.
-- Return consistent JSON response and error shapes.
-- Validate request bodies, query parameters, and path parameters.
-- Apply pagination to potentially large collections.
-- Enforce authorization at the API boundary and again in domain operations where needed.
+- Return consistent JSON success and error shapes.
+- Validate body, query, and path input at the API boundary.
+- Apply pagination to large collections.
+- Enforce authorization in Express and domain operations.
 - Publish OpenAPI documentation and keep it aligned with implementation.
 
 See [API_GUIDELINES.md](./API_GUIDELINES.md).
 
-## 5. Data and media
+## 7. Storage and realtime
+- Use Supabase Storage for user-uploaded images and other approved media.
+- Define bucket access policies, upload limits, allowed content types, ownership checks, and deletion/retention behavior.
+- Prefer short-lived signed upload/download access where suitable.
+- Use Supabase Realtime only for confirmed use cases such as approved live updates or messaging. Define channel access and authorization before enabling subscriptions.
+- Do not add a second realtime infrastructure by default; revisit only if a concrete requirement cannot be met.
 
-PostgreSQL is the source of truth for application records. Prisma is the proposed ORM and migration tool. Use foreign keys and database constraints for important invariants. Store uploaded files in S3-compatible storage; store metadata, ownership, and object keys in PostgreSQL. Use signed upload/download URLs where appropriate.
+## 8. Environments and delivery
+- Maintain separate local, staging, and production configuration.
+- Keep Supabase project URLs, keys, database URLs, and Express secrets in environment/deployment secret management.
+- Commit only safe example environment files.
+- Run formatting, lint, type-check, tests, and build checks in CI.
+- Apply Drizzle migrations through a documented, controlled workflow.
+- Production deployments must be traceable to reviewed commits.
 
-See [DATABASE.md](./DATABASE.md).
+## 9. Security and operations checklist
+- Verify Supabase Auth tokens on protected API routes.
+- Apply role, ownership, and moderation checks for protected operations.
+- Enable and review RLS policies for exposed Supabase resources; document any server-side privileged access.
+- Never expose service-role keys, database credentials, or other secrets in Next.js client bundles or Flutter builds.
+- Rate-limit authentication and abuse-prone endpoints.
+- Validate uploads and restrict Storage access.
+- Use secure transport, correct CORS rules, structured logs, and centralized error handling.
+- Add health/readiness endpoints, monitoring, backups, and audit records for sensitive admin/moderation actions.
 
-## 6. Client responsibilities
-
-**Next.js**
-- Render responsive web experiences.
-- Handle client-side navigation and forms.
-- Call the API through a shared typed API layer where practical.
-- Keep secrets and privileged operations on the server.
-
-**Flutter**
-- Provide mobile navigation, screens, form validation for usability, and API integration.
-- Treat backend validation and authorization as authoritative.
-- Handle loading, empty, offline, and error states consistently.
-
-Both clients should follow the same product rules and API contract.
-
-## 7. Environments and delivery
-
-Recommended environments:
-- Local development with documented environment variables.
-- Shared development/staging environment for integration.
-- Production environment with separate credentials and data.
-
-Use automated checks for formatting, linting, tests, and build validation. Production deployments should be traceable to reviewed commits. Secrets must be stored in deployment secret managers, never committed.
-
-## 8. Security and operations checklist
-
-- Password hashing using a suitable password-hashing algorithm.
-- Secure session/token lifecycle and revocation strategy.
-- Rate limits for authentication and abuse-prone endpoints.
-- Input validation and output minimization.
-- Role/ownership checks for every protected operation.
-- Upload type/size limits and safe media handling.
-- CORS and transport security configuration.
-- Centralized error handling and structured logs.
-- Health/readiness endpoints, monitoring, and database backups.
-- Audit trail for sensitive moderation/admin actions.
-
-## 9. Decisions to confirm
-
-- Authentication/session strategy.
-- API response envelope and pagination standard.
-- Hosting provider for the Express API and PostgreSQL.
-- Maps provider.
-- Realtime scope and Socket.IO deployment strategy.
-- Media upload limits, transformations, and retention.
-- CI/CD provider and deployment workflow.
+## 10. Decisions still to confirm
+- Supabase Auth provider and email/phone verification configuration.
+- Exact Express token-verification approach and refresh/logout contract.
+- Drizzle database driver and Supabase connection/pooling approach.
+- RLS policy model and whether Express uses user-scoped or privileged database access for each operation.
+- Storage bucket structure, upload limits, and media processing.
+- Which MVP features require Supabase Realtime.
+- Hosting provider for Express and Next.js, and CI/CD workflow.
+- Maps/geocoding provider.
